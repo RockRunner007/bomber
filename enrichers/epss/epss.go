@@ -19,7 +19,7 @@ const (
 	pageSize    = 150
 )
 
-// Provider represents an EPSS enricher
+// Enricher represents an EPSS enricher
 type Enricher struct{}
 
 var client *resty.Client

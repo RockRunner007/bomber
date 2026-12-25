@@ -1,4 +1,4 @@
-// Package json contains functionality to render output in json format
+// Package jsonfile contains functionality to render output in json format
 package jsonfile
 
 import (

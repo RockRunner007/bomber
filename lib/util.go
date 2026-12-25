@@ -109,7 +109,7 @@ func UniqueFieldValues[T any](input []T, fieldName string) []interface{} {
 	return uniqueFieldValuesSlice
 }
 
-// markdownToHTML converts the Markdown descriptions of vulnerabilities in
+// MarkdownToHTML converts the Markdown descriptions of vulnerabilities in
 // the given results to HTML. It uses the Blackfriday library to perform the
 // conversion and sanitizes the HTML using Bluemonday.
 func MarkdownToHTML(results models.Results) {
@@ -126,7 +126,7 @@ func MarkdownToHTML(results models.Results) {
 	}
 }
 
-// generateFilename generates a unique filename based on the current timestamp
+// GenerateFilename generates a unique filename based on the current timestamp
 // in the format "2006-01-02 15:04:05" and replaces certain characters to
 // create a valid filename. The resulting filename is a combination of the
 // timestamp and a fixed suffix.

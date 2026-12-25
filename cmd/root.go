@@ -33,7 +33,7 @@ var (
 			if output != "json" {
 				log.Println("Start")
 				fmt.Println()
-				printAsciiArt()
+				printASCIIArt()
 				fmt.Println()
 				fmt.Println("DKFM - DevOps Kung Fu Mafia")
 				fmt.Println("https://github.com/devops-kung-fu/bomber")
@@ -45,7 +45,7 @@ var (
 	}
 )
 
-func printAsciiArt() {
+func printASCIIArt() {
 	response := `
    __              __          
   / /  ___  __ _  / /  ___ ____

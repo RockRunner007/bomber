@@ -1,3 +1,4 @@
+// Package md contains functionality to render output in md format
 package md
 
 import (

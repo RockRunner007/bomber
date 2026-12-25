@@ -1,4 +1,4 @@
-// package openai enriches vulnerability information
+// Package openai enriches vulnerability information
 package openai
 
 import (
@@ -15,7 +15,7 @@ import (
 	"github.com/devops-kung-fu/bomber/models"
 )
 
-// Provider represents the openai enricher
+// Enricher represents the openai enricher
 type Enricher struct{}
 
 // Enrich adds additional information to vulnerabilities

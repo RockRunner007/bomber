@@ -1,4 +1,4 @@
-// package enrichers are meant to enrich vulnerability data from other sources
+// Package enrichers contains functionality to enrich vulnerability data from other sources
 package enrichers
 
 import (
@@ -9,7 +9,7 @@ import (
 	"github.com/devops-kung-fu/bomber/models"
 )
 
-// NewProvider will return a provider interface for the requested vulnerability services
+// NewEnricher will return an enricher interface for the requested enrichment service
 func NewEnricher(name string) (enricher models.Enricher, err error) {
 	switch name {
 	case "epss":
