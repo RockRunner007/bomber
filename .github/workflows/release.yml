@@ -26,19 +26,19 @@ jobs:
       - run: go version
       - 
         name: Generate SBOM
-        uses: anchore/sbom-action@v0
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         with:
           artifact-name: bomber.cyclonedx.json
           path: .
           format: cyclonedx-json
       - 
         name: Release SBOM
-        uses: anchore/sbom-action/publish-sbom@v0
+        uses: anchore/sbom-action/publish-sbom@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         with:
           sbom-artifact-match: ".*\\.cyclonedx.json$"
       -
         name: GoReleaser Action
-        uses: goreleaser/goreleaser-action@v7.3.0
+        uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
           version: ${{ env.GITHUB_REF_NAME }}
           args: release --clean

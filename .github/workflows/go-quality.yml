@@ -19,8 +19,8 @@ jobs:
         name: Install Dependencies
         run: |
           go version
-          go install honnef.co/go/tools/cmd/staticcheck@latest
-          go install github.com/fzipp/gocyclo/cmd/gocyclo@latest
+          go install honnef.co/go/tools/cmd/staticcheck@54455593555daf6bfcf3c480faaada7de3145357 # 2026.2.2
+          go install github.com/fzipp/gocyclo/cmd/gocyclo@62aa1f84d9ea7d68ecc499a74e98f188f63b650e # v0.6.0
       - 
         name: Test
         run: |
@@ -28,9 +28,11 @@ jobs:
           go tool cover -func=coverage.out
       - 
         name: CodeCov
-        run: bash <(curl -s https://codecov.io/bash)
-        env:
-          CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+        uses: codecov/codecov-action@fb8b3582c8e4def4969c97caa2f19720cb33a72f # v7.0.0
+        with:
+          files: coverage.out
+          token: ${{ secrets.CODECOV_TOKEN }}
+          fail_ci_if_error: false
       - 
         name: Build
         run: go build
