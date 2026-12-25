@@ -2,160 +2,132 @@
 package osv
 
 import (
-	"encoding/json"
 	"fmt"
-	"log"
+	"net/http"
+	"strconv"
 	"strings"
+	"time"
 
-	"github.com/kirinlabs/HttpRequest"
+	"github.com/go-resty/resty/v2"
 
-	"github.com/devops-kung-fu/bomber/models"
+	m "github.com/devops-kung-fu/bomber/models"
 )
 
-const osvURL = "https://api.osv.dev/v1/query"
+var client *resty.Client
+
+func init() {
+	// Cloning the transport ensures a proper working http client that respects the proxy settings
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.TLSHandshakeTimeout = 60 * time.Second
+	client = resty.New().SetTransport(transport).SetRetryCount(3).SetRetryWaitTime(time.Second).AddRetryCondition(shouldRetry)
+}
 
 // Provider represents the OSSIndex provider
 type Provider struct{}
 
-// Query is used for the request sent to the OSV
-type Query struct {
-	Version string       `json:"version"`
-	Package PackageClass `json:"package"`
+func (Provider) SupportedEcosystems() []string {
+	return []string{
+		"almalinux",
+		"alpine",
+		"android",
+		"bitnami",
+		"cargo",
+		"curl",
+		"debian",
+		"git",
+		"github-actions",
+		"go",
+		"haskell",
+		"hex",
+		"linux",
+		"maven",
+		"npm",
+		"nuget",
+		"oss-fuzz",
+		"packagist",
+		"pub",
+		"pypi",
+		"python",
+		"cran",
+		"rocky",
+		"rubygems",
+		"swift",
+		"ubuntu",
+	}
 }
-
-// Response encapsulates the vulnerabilities returned by OSV
-type Response struct {
-	Vulns []Vuln `json:"vulns"`
-}
-
-// Vuln represents a vulnerability
-type Vuln struct {
-	ID               string               `json:"id"`
-	Summary          string               `json:"summary"`
-	Details          string               `json:"details"`
-	Modified         string               `json:"modified"`
-	Published        string               `json:"published"`
-	DatabaseSpecific VulnDatabaseSpecific `json:"database_specific"`
-	References       []Reference          `json:"references"`
-	Affected         []Affected           `json:"affected"`
-	SchemaVersion    string               `json:"schema_version"`
-	Aliases          []string             `json:"aliases"`
-	Severity         []Severity           `json:"severity"`
-}
-
-type Affected struct {
-	Package          PackageClass             `json:"package"`
-	Ranges           []Range                  `json:"ranges"`
-	DatabaseSpecific AffectedDatabaseSpecific `json:"database_specific"`
-	Versions         []string                 `json:"versions"`
-}
-
-type AffectedDatabaseSpecific struct {
-	LastKnownAffectedVersionRange *string `json:"last_known_affected_version_range,omitempty"`
-	Source                        string  `json:"source"`
-}
-
-type PackageClass struct {
-	Name      string `json:"name,omitempty"`
-	Ecosystem string `json:"ecosystem,omitempty"`
-	Purl      string `json:"purl,omitempty"`
-}
-
-type Range struct {
-	Type   string  `json:"type"`
-	Events []Event `json:"events"`
-}
-
-type Event struct {
-	Introduced string `json:"introduced"`
-}
-
-type VulnDatabaseSpecific struct {
-	Severity       string   `json:"severity"`
-	CweIDS         []string `json:"cwe_ids"`
-	GithubReviewed bool     `json:"github_reviewed"`
-}
-
-type Reference struct {
-	Type Type   `json:"type"`
-	URL  string `json:"url"`
-}
-
-// Severity provides the severity score of the vulnerability
-type Severity struct {
-	Type  string `json:"type"`
-	Score string `json:"score"`
-}
-
-type Type string
-
-const (
-	Advisory Type = "ADVISORY"
-	Package  Type = "PACKAGE"
-	Web      Type = "WEB"
-)
 
 // Info provides basic information about the OSVProvider
 func (Provider) Info() string {
 	return "OSV Vulnerability Database (https://osv.dev)"
 }
 
-// Scan scans a list of Purls for vulnerabilities against OSV.dev. Note that credentials are not needed for OSV, so can be nil.
-func (Provider) Scan(purls []string, credentials *models.Credentials) (packages []models.Package, err error) {
-	for _, pp := range purls {
-		log.Println("Purl:", pp)
-		p := PackageClass{
-			Purl: pp,
-		}
-		q := Query{
-			Package: p,
-		}
-		req := HttpRequest.NewRequest()
-		log.Println(q)
-		resp, _ := req.JSON().Post(osvURL, q)
-		defer func() {
-			_ = resp.Close()
-		}()
+// Scan scans a lisst of Purls for vulnerabilities against OSV.dev. Note that credentials are not needed for OSV, so can be nil.
+func (Provider) Scan(purls []string, credentials *m.Credentials) ([]m.Package, error) {
+	ids, err := findIDs(purls)
+	if err != nil {
+		return nil, fmt.Errorf("osv.dev batched request failed: %w", err)
+	}
 
-		log.Printf("OSV Response Status: %v", resp.StatusCode())
+	details, err := fetchVulnerabilities(ids)
+	if err != nil {
+		return nil, fmt.Errorf("osv.dev hydration request failed: %w", err)
+	}
 
-		body, _ := resp.Body()
-		if resp.StatusCode() == 200 {
-			var response Response
-			err = json.Unmarshal(body, &response)
-			if err != nil {
-				return
+	packages := []m.Package{}
+	for i, purl := range purls {
+		if len(ids[i]) > 0 {
+			pkg := m.Package{
+				Purl:            purl,
+				Vulnerabilities: []m.Vulnerability{},
 			}
-			if len(response.Vulns) > 0 {
-				pkg := models.Package{
-					Purl: pp,
+			for _, id := range ids[i] {
+				vuln := details[id]
+				severity, ok := vuln.DatabaseSpecific["severity"].(string)
+				if !ok {
+					severity = "UNSPECIFIED"
 				}
-				for _, v := range response.Vulns {
-					vuln := models.Vulnerability{
-						ID:          strings.Join(v.Aliases, ","),
-						Title:       v.Summary,
-						Description: v.Details,
-						Cwe:         strings.Join(v.DatabaseSpecific.CweIDS, ","),
-						Cve:         strings.Join(v.Aliases, ","),
-						Severity:    v.DatabaseSpecific.Severity,
-					}
-					if vuln.Severity == "" {
-						vuln.Severity = "UNSPECIFIED"
-					}
-					if vuln.ID == "" {
-						vuln.ID = strings.Join(v.DatabaseSpecific.CweIDS, ",")
-					}
-					if vuln.ID == "" {
-						vuln.ID = "NOT PROVIDED"
-					}
-					pkg.Vulnerabilities = append(pkg.Vulnerabilities, vuln)
+				vulnerability := m.Vulnerability{
+					ID: func() string {
+						for _, alias := range vuln.Aliases {
+							if strings.HasPrefix(strings.ToLower(alias), "cve") {
+								return alias
+							}
+						}
+						if vuln.ID == "" {
+							return "NOT PROVIDED"
+						}
+						return vuln.ID
+					}(),
+					Title:       vuln.Summary,
+					Description: vuln.Details,
+					Severity:    severity,
+					Cve: func() string {
+						if len(vuln.Aliases) > 0 {
+							return strings.Join(vuln.Aliases, ",")
+						}
+						return "NOT PROVIDED"
+					}(),
+					CvssScore: func() float64 {
+						s, ok := vuln.DatabaseSpecific["cvss_score"].(string)
+						if ok {
+							score, _ := strconv.ParseFloat(s, 64)
+							return score
+						}
+						return 0.0
+					}(),
 				}
-				packages = append(packages, pkg)
+				if vulnerability.ID == "" && len(vuln.DatabaseSpecific["cwe_ids"].([]interface{})) > 0 {
+					cweIDs := make([]string, len(vuln.DatabaseSpecific["cwe_ids"].([]interface{})))
+					for i, cweID := range vuln.DatabaseSpecific["cwe_ids"].([]interface{}) {
+						cweIDs[i] = cweID.(string)
+					}
+					vulnerability.ID = strings.Join(cweIDs, ",")
+				}
+				pkg.Vulnerabilities = append(pkg.Vulnerabilities, vulnerability)
 			}
-		} else {
-			err = fmt.Errorf("error retrieving vulnerability data (%v)", resp.Response().Status)
-			break
+			packages = append(packages, pkg)
 		}
 	}
-	return
+
+	return packages, nil
 }

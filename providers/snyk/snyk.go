@@ -13,8 +13,8 @@ import (
 )
 
 const (
-	SnykURL        = "https://api.snyk.io/rest"
-	SnykAPIVersion = "?version=2022-09-15~experimental"
+	SnykURL        = "https://api.snyk.io"
+	SnykAPIVersion = "?version=2024-10-15"
 	Concurrency    = 10
 )
 
@@ -25,14 +25,34 @@ func (Provider) Info() string {
 	return "Snyk (https://security.snyk.io)"
 }
 
+func (Provider) SupportedEcosystems() []string {
+	return []string{
+		"npm",
+		"maven",
+		"cocoapods",
+		"composer",
+		"rubygems",
+		"nuget",
+		"pypi",
+		"hex",
+		"cargo",
+		"swift",
+		"conan",
+		"apk",
+		"deb",
+		"docker",
+		"rpm",
+	}
+}
+
 // Scan scans a list of Purls for vulnerabilities against Snyk.
 func (Provider) Scan(purls []string, credentials *models.Credentials) (packages []models.Package, err error) {
 	if err = validateCredentials(credentials); err != nil {
 		return packages, fmt.Errorf("could not validate credentials: %w", err)
 	}
 	wg := sizedwaitgroup.New(Concurrency)
-	client := newClient(credentials)
-	orgID, err := getOrgID(client)
+
+	orgID, err := getOrgID(credentials.ProviderToken)
 	if err != nil {
 		return packages, fmt.Errorf("could not infer user’s Snyk organization: %w", err)
 	}
@@ -43,7 +63,7 @@ func (Provider) Scan(purls []string, credentials *models.Credentials) (packages 
 		go func(purl string) {
 			defer wg.Done()
 
-			vulns, err := getVulnsForPurl(purl, client, orgID)
+			vulns, err := getVulnsForPurl(purl, orgID, credentials.ProviderToken)
 			if err != nil {
 				log.Printf("Could not get vulnerabilities for package (%s): %s\n", purl, err.Error())
 			}
@@ -68,17 +88,25 @@ func validateCredentials(credentials *models.Credentials) error {
 		return errors.New("credentials cannot be nil")
 	}
 
-	if credentials.Token == "" {
-		credentials.Token = os.Getenv("SNYK_TOKEN")
+	if credentials.ProviderToken == "" {
+		credentials.ProviderToken = os.Getenv("SNYK_TOKEN")
 	}
 
-	if credentials.Token == "" {
-		credentials.Token = os.Getenv("BOMBER_PROVIDER_TOKEN")
+	if credentials.ProviderToken == "" {
+		credentials.ProviderToken = os.Getenv("BOMBER_PROVIDER_TOKEN")
 	}
 
-	if credentials.Token == "" {
+	if credentials.ProviderToken == "" {
 		return errors.New("bomber requires a token to use the Snyk provider")
 	}
 
 	return nil
+}
+
+func getSnykAPIURL() string {
+	u := os.Getenv("SNYK_API")
+	if u != "" {
+		return u
+	}
+	return SnykURL
 }

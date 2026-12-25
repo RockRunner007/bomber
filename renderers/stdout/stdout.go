@@ -42,10 +42,7 @@ func (Renderer) Render(results models.Results) (err error) {
 		rowConfigAutoMerge := table.RowConfig{AutoMerge: true}
 		t.AppendHeader(table.Row{"Type", "Name", "Version", "Severity", "Vulnerability", "EPSS %"}, rowConfigAutoMerge)
 		for _, r := range results.Packages {
-			purl, err := packageurl.FromString(r.Purl)
-			if err != nil {
-				log.Println(err)
-			}
+			purl, _ := packageurl.FromString(r.Purl)
 			for _, v := range r.Vulnerabilities {
 				p, _ := strconv.ParseFloat(v.Epss.Percentile, 64)
 				percentage := math.Round(p * 100)
@@ -75,11 +72,21 @@ func (Renderer) Render(results models.Results) (err error) {
 		t.Style().Options.SeparateRows = true
 		t.Render()
 	}
+	renderFooter(vulnCount, results)
+	return
+}
+
+func renderFooter(vulnCount int, results models.Results) {
 	if vulnCount > 0 {
 		fmt.Println()
 		color.Red.Printf("Total vulnerabilities found: %v\n", vulnCount)
 		fmt.Println()
 		renderSeveritySummary(results.Summary)
+		fmt.Println()
+		if results.Meta.SeverityFilter != "" {
+			util.PrintWarningf("Only displaying vulnerabilities with a severity of %s or higher", strings.ToUpper(results.Meta.SeverityFilter))
+			fmt.Println()
+		}
 		fmt.Println()
 		fmt.Println("NOTES:")
 		fmt.Println()
@@ -89,14 +96,15 @@ func (Renderer) Render(results models.Results) (err error) {
 		fmt.Println("2. EPSS Percentage indicates the % chance that the vulnerability will be exploited. This")
 		fmt.Println("   value will assist in prioritizing remediation. For more information on EPSS, refer to")
 		fmt.Println("   https://www.first.org/epss/")
+		fmt.Println("3. An EPSS Percentage showing as N/A means that no EPSS data was available for the vulnerability")
+		fmt.Println("   or the --enrich=epss flag was not set when running bomber")
 	} else {
 		color.Green.Printf("No vulnerabilities found using the %v provider\n", results.Meta.Provider)
 		fmt.Println()
-		fmt.Printf("NOTE: Just because bomber didn't find any vulnerabilities using the %v provider does\n", results.Meta.Provider)
-		fmt.Println("not mean that there are no vulnerabilities. Please try the other providers that bomber")
-		fmt.Println("supports (osv, ossindex)")
+		fmt.Printf("NOTE: Just because bomber didn't find any vulnerabilities using the %v provider doesn't\n", results.Meta.Provider)
+		fmt.Println("mean there are no vulnerabilities. Please try the other providers that bomber")
+		fmt.Println("supports (osv, github, ossindex)")
 	}
-	return
 }
 
 func renderSeveritySummary(summary models.Summary) {
@@ -104,10 +112,21 @@ func renderSeveritySummary(summary models.Summary) {
 	t := table.NewWriter()
 	t.SetOutputMirror(os.Stdout)
 	t.AppendHeader(table.Row{"Rating", "Count"})
-	t.AppendRow([]interface{}{"CRITICAL", summary.Critical})
-	t.AppendRow([]interface{}{"HIGH", summary.High})
-	t.AppendRow([]interface{}{"MODERATE", summary.Moderate})
-	t.AppendRow([]interface{}{"LOW", summary.Low})
+	if summary.Critical > 0 {
+		t.AppendRow([]interface{}{"CRITICAL", summary.Critical})
+	}
+	if summary.High > 0 {
+		t.AppendRow([]interface{}{"HIGH", summary.High})
+	}
+	if summary.Moderate > 0 {
+		t.AppendRow([]interface{}{"MODERATE", summary.Moderate})
+	}
+	if summary.Low > 0 {
+		t.AppendRow([]interface{}{"LOW", summary.Low})
+	}
+	if summary.Unspecified > 0 {
+		t.AppendRow([]interface{}{"UNSPECIFIED", summary.Unspecified})
+	}
 	if summary.Unspecified > 0 {
 		t.AppendRow([]interface{}{"UNSPECIFIED", summary.Unspecified})
 	}

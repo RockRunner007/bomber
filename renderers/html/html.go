@@ -5,69 +5,51 @@ import (
 	"fmt"
 	"log"
 	"math"
-	"path/filepath"
 	"strconv"
-	"strings"
 	"text/template"
-	"time"
 
 	"github.com/devops-kung-fu/common/util"
-	"github.com/gomarkdown/markdown"
-	"github.com/microcosm-cc/bluemonday"
 	"github.com/spf13/afero"
 
+	"github.com/devops-kung-fu/bomber/lib"
 	"github.com/devops-kung-fu/bomber/models"
 )
 
-// Renderer contains methods to render results to an HTMLfile
+// Renderer contains methods to render results to an HTML file
 type Renderer struct{}
 
 // Render renders results to an HTML file
-func (Renderer) Render(results models.Results) (err error) {
+func (Renderer) Render(results models.Results) error {
 	var afs *afero.Afero
-	//This is sort of hacky, but since this output writes a file, test cases need to write the output in memory.
+
 	if results.Meta.Provider == "test" {
 		afs = &afero.Afero{Fs: afero.NewMemMapFs()}
 	} else {
 		afs = &afero.Afero{Fs: afero.NewOsFs()}
 	}
-	t := time.Now()
-	r := strings.NewReplacer("-", "", " ", "-", ":", "-")
-	filename := t.Format("2006-01-02 15:04:05")
-	filename, _ = filepath.Abs(fmt.Sprintf("./%s-bomber-results.html", r.Replace(filename)))
 
-	util.PrintInfo("Writing filename:", filename)
-	err = writeTemplate(afs, filename, results)
-	if err != nil {
-		log.Println(err)
-		return
-	}
-	return
+	filename := lib.GenerateFilename("html")
+	util.PrintInfo("Writing HTML output:", filename)
+
+	err := writeTemplate(afs, filename, results)
+
+	return err
 }
 
-func writeTemplate(afs *afero.Afero, filename string, results models.Results) (err error) {
-	for i, p := range results.Packages {
-		percentageString := "N/A"
-		for vi, v := range p.Vulnerabilities {
-			per, err := strconv.ParseFloat(v.Epss.Percentile, 64)
-			if err != nil {
-				log.Println(err)
-			} else {
-				percentage := math.Round(per * 100)
-				if percentage > 0 {
-					percentageString = fmt.Sprintf("%d%%", uint64(percentage))
-				}
-			}
-			results.Packages[i].Vulnerabilities[vi].Epss.Percentile = percentageString
-		}
-	}
+// writeTemplate writes the results to a file with the specified filename,
+// using the given Afero filesystem interface. It creates the file, processes
+// percentiles in the results, converts Markdown to HTML, and writes the
+// templated results to the file. It also sets file permissions to 0777.
+func writeTemplate(afs *afero.Afero, filename string, results models.Results) error {
+	processPercentiles(results)
 
 	file, err := afs.Create(filename)
 	if err != nil {
 		log.Println(err)
 		return err
 	}
-	markdownToHTML(results)
+
+	lib.MarkdownToHTML(results)
 
 	template := genTemplate("output")
 	err = template.ExecuteTemplate(file, "output", results)
@@ -75,21 +57,29 @@ func writeTemplate(afs *afero.Afero, filename string, results models.Results) (e
 		log.Println(err)
 		return err
 	}
-	err = afs.Fs.Chmod(filename, 0777)
-	if err != nil {
-		log.Println(err)
-		return err
-	}
 
-	return
+	err = afs.Fs.Chmod(filename, 0644)
+
+	return err
 }
 
-func markdownToHTML(results models.Results) {
-	for i := range results.Packages {
-		for ii := range results.Packages[i].Vulnerabilities {
-			md := []byte(results.Packages[i].Vulnerabilities[ii].Description)
-			html := markdown.ToHTML(md, nil, nil)
-			results.Packages[i].Vulnerabilities[ii].Description = string(bluemonday.UGCPolicy().SanitizeBytes(html))
+// processPercentiles calculates and updates the percentile values for
+// vulnerabilities in the given results. It converts the percentile from
+// a decimal to a percentage and updates the results in place.
+func processPercentiles(results models.Results) {
+	for i, p := range results.Packages {
+		for vi, v := range p.Vulnerabilities {
+			per, err := strconv.ParseFloat(v.Epss.Percentile, 64)
+			if err != nil {
+				log.Println(err)
+			} else {
+				percentage := math.Round(per * 100)
+				if percentage > 0 {
+					results.Packages[i].Vulnerabilities[vi].Epss.Percentile = fmt.Sprintf("%d%%", uint64(percentage))
+				} else {
+					results.Packages[i].Vulnerabilities[vi].Epss.Percentile = "N/A"
+				}
+			}
 		}
 	}
 }
@@ -162,7 +152,7 @@ func genTemplate(output string) (t *template.Template) {
 	<p>The following results were detected by <code>{{.Meta.Generator}} {{.Meta.Version}}</code> on {{.Meta.Date}} using the {{.Meta.Provider}} provider.</p>
 	{{ if ne (len .Packages) 0 }} 
 	<p>
-		Vulnerabilities displayed may differ from provider to provider. This list may not contain all possible vulnerabilities. Please try the other providers that <code>bomber</code> supports (osv, ossindex, snyk). There is no guarantee that 
+		Vulnerabilities displayed may differ from provider to provider. This list may not contain all possible vulnerabilities. Please try the other providers that <code>bomber</code> supports (osv, github, ossindex, snyk). There is no guarantee that 
 		the next time you scan for vulnerabilities that there won't be more, or less of them. Threats are continuous.
 	</p>
 	<p>
@@ -194,12 +184,25 @@ func genTemplate(output string) (t *template.Template) {
 	{{ end }}
 	{{ if ne (len .Packages) 0 }} 
 		<h1>Vulnerability Summary</h1>
+		{{ if ne (len .Meta.SeverityFilter) 0 }}
+			<p>Only showing vulnerabilities with a severity of <i><b>{{ .Meta.SeverityFilter }}</b></i> or higher.</p>
+		{{ end }}
 		<table id="summary">
+			{{if gt .Summary.Critical 0}}
 			<tr><td>Critical:</td><td>{{ .Summary.Critical }}</td></tr>
+			{{ end }}
+			{{if gt .Summary.High 0}}
 			<tr><td>High:</td><td>{{ .Summary.High }}</td></tr>
+			{{ end }}
+			{{if gt .Summary.Moderate 0}}
 			<tr><td>Moderate:</td><td>{{ .Summary.Moderate }}</td></tr>
+			{{ end }}
+			{{if gt .Summary.Low 0}}
 			<tr><td>Low:</td><td>{{ .Summary.Low }}</td></tr>
+			{{ end }}
+			{{if gt .Summary.Unspecified 0}}
 			<tr><td>Unspecified:</td><td>{{ .Summary.Unspecified }}</td></tr>
+			{{ end }}
 		</table>
 		<h1>Vulnerability Details</h1>
 		{{ range .Packages }}

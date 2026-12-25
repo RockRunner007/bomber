@@ -6,9 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net/http"
 	"os"
+	"time"
 
-	"github.com/kirinlabs/HttpRequest"
+	"github.com/go-resty/resty/v2"
 
 	"github.com/devops-kung-fu/bomber/lib"
 	"github.com/devops-kung-fu/bomber/models"
@@ -16,8 +18,36 @@ import (
 
 const ossindexURL = "https://ossindex.sonatype.org/api/v3/authorized/component-report"
 
+var client *resty.Client
+
+func init() {
+	// Cloning the transport ensures a proper working http client that respects the proxy settings
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.TLSHandshakeTimeout = 60 * time.Second
+	client = resty.New().SetTransport(transport)
+}
+
 // Provider represents the OSSIndex provider
 type Provider struct{}
+
+func (Provider) SupportedEcosystems() []string {
+	return []string{
+		"maven",
+		"npm",
+		"golang",
+		"pypi",
+		"nuget",
+		"gem",
+		"cargo",
+		"pod",
+		"composer",
+		"conan",
+		"conda",
+		"cran",
+		"rpm",
+		"swift",
+	}
+}
 
 // CoordinateRequest used for the request to the OSSIndex
 type CoordinateRequest struct {
@@ -43,20 +73,17 @@ func (Provider) Scan(purls []string, credentials *models.Credentials) (packages 
 		p := purls[startIndex:endIndex]
 		var coordinates CoordinateRequest
 		coordinates.Coordinates = append(coordinates.Coordinates, p...)
-		req := HttpRequest.NewRequest()
-		req.SetBasicAuth(credentials.Username, credentials.Token)
 
-		resp, _ := req.JSON().Post(ossindexURL, coordinates)
-		defer func() {
-			_ = resp.Close()
-		}()
+		resp, _ := client.R().
+			SetBody(coordinates).
+			SetBasicAuth(credentials.Username, credentials.ProviderToken).
+			Post(ossindexURL)
 
-		log.Printf("OSSIndex Response Status: %v", resp.StatusCode())
-		body, _ := resp.Body()
-		if resp.StatusCode() == 200 {
+		if resp.StatusCode() == http.StatusOK {
 			var response []models.Package
-			if err = json.Unmarshal(body, &response); err != nil {
-				return
+			if err := json.Unmarshal(resp.Body(), &response); err != nil {
+				log.Println("Error:", err)
+				return nil, err
 			}
 			for i, pkg := range response {
 				log.Println("Purl:", response[i].Purl)
@@ -69,8 +96,7 @@ func (Provider) Scan(purls []string, credentials *models.Credentials) (packages 
 				}
 			}
 		} else {
-			err = fmt.Errorf("error retrieving vulnerability data (%v)", resp.Response().Status)
-			break
+			log.Println("Error: unexpected status code. Skipping the batch: ", string(resp.Body()))
 		}
 	}
 	return
@@ -85,11 +111,11 @@ func validateCredentials(credentials *models.Credentials) (err error) {
 		credentials.Username = os.Getenv("BOMBER_PROVIDER_USERNAME")
 	}
 
-	if credentials.Token == "" {
-		credentials.Token = os.Getenv("BOMBER_PROVIDER_TOKEN")
+	if credentials.ProviderToken == "" {
+		credentials.ProviderToken = os.Getenv("BOMBER_PROVIDER_TOKEN")
 	}
 
-	if credentials.Username == "" && credentials.Token == "" {
+	if credentials.Username == "" && credentials.ProviderToken == "" {
 		err = errors.New("bomber requires a username and token to use the OSS Index provider")
 	}
 	return

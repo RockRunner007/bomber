@@ -2,21 +2,20 @@
 package cmd
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"log"
 	"os"
-	"strings"
 
-	"github.com/devops-kung-fu/common/github"
-	"github.com/devops-kung-fu/common/util"
+	"github.com/google/go-github/github"
 	"github.com/gookit/color"
 	"github.com/spf13/afero"
 	"github.com/spf13/cobra"
 )
 
 var (
-	version = "0.4.4"
+	version = "0.5.1"
 	output  string
 	//Afs stores a global OS Filesystem that is used throughout bomber
 	Afs = &afero.Afero{Fs: afero.NewOsFs()}
@@ -25,31 +24,35 @@ var (
 	rootCmd = &cobra.Command{
 		Use:     "bomber [flags] file",
 		Example: "  bomber scan --output html test.cyclonedx.json",
-		Short:   "Scans SBoMs for security vulnerabilities.",
+		Short:   "Scans SBOMs for security vulnerabilities.",
 		Version: version,
 		PersistentPreRun: func(cmd *cobra.Command, args []string) {
 			if !debug {
 				log.SetOutput(io.Discard)
 			}
-			util.DoIf(output != "json", func() {
+			if output != "json" {
 				log.Println("Start")
 				fmt.Println()
-				color.Style{color.FgWhite, color.OpBold}.Println(" ██▄ ▄▀▄ █▄ ▄█ ██▄ ██▀ █▀▄")
-				color.Style{color.FgWhite, color.OpBold}.Println(" █▄█ ▀▄▀ █ ▀ █ █▄█ █▄▄ █▀▄")
+				printASCIIArt()
 				fmt.Println()
 				fmt.Println("DKFM - DevOps Kung Fu Mafia")
 				fmt.Println("https://github.com/devops-kung-fu/bomber")
 				fmt.Printf("Version: %s\n", version)
 				fmt.Println()
-
-				latestVersion, _ := github.LatestReleaseTag("devops-kung-fu", "bomber")
-				if !strings.Contains(latestVersion, version) {
-					color.Yellow.Printf("A newer version of bomber is available (%s)\n\n", latestVersion)
-				}
-			})
+				checkForNewVersion(version)
+			}
 		},
 	}
 )
+
+func printASCIIArt() {
+	response := `
+   __              __          
+  / /  ___  __ _  / /  ___ ____
+ / _ \/ _ \/  ' \/ _ \/ -_) __/
+/_.__/\___/_/_/_/_.__/\__/_/   `
+	color.Style{color.FgWhite, color.OpBold}.Println(response)
+}
 
 // Execute creates the command tree and handles any error condition returned
 func Execute() {
@@ -61,5 +64,21 @@ func Execute() {
 
 func init() {
 	rootCmd.PersistentFlags().BoolVar(&debug, "debug", false, "displays debug level log messages.")
-	rootCmd.PersistentFlags().StringVar(&output, "output", "stdout", "how bomber should output findings (json, html, stdout)")
+	rootCmd.PersistentFlags().StringVar(&output, "output", "stdout", "how bomber should output findings (json, json-file, html, ai, md, stdout)")
+}
+
+func checkForNewVersion(currentVersion string) {
+	ctx := context.Background()
+	client := github.NewClient(nil)
+
+	release, _, err := client.Repositories.GetLatestRelease(ctx, "devops-kung-fu", "bomber")
+	if err != nil {
+		log.Printf("Error fetching latest release: %v\n", err)
+		return
+	}
+
+	latestVersion := release.GetTagName()[1:] // Remove leading 'v'
+	if latestVersion != currentVersion {
+		color.Yellow.Printf("A newer version of bomber is available (%s)\n\n", latestVersion)
+	}
 }

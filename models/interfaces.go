@@ -2,6 +2,7 @@ package models
 
 // Provider defines the methods that a provider must contain
 type Provider interface {
+	SupportedEcosystems() []string
 	Info() string
 	Scan(purls []string, credentials *Credentials) (packages []Package, err error)
 }
@@ -13,5 +14,5 @@ type Renderer interface {
 
 // Enricher defines methods that can enrich a collection of vulnerabilities
 type Enricher interface {
-	Enrich(vulnerabilities []Vulnerability) (enriched []Vulnerability, err error)
+	Enrich(vulnerabilities []Vulnerability, credentials *Credentials) (enriched []Vulnerability, err error)
 }

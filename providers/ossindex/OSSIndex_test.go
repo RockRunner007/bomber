@@ -28,15 +28,15 @@ func Test_validateCredentials(t *testing.T) {
 	os.Unsetenv("BOMBER_PROVIDER_USERNAME")
 	os.Unsetenv("BOMBER_PROVIDER_TOKEN")
 	credentials := models.Credentials{
-		Username: "test",
-		Token:    "token",
+		Username:      "test",
+		ProviderToken: "token",
 	}
 
 	err = validateCredentials(&credentials)
 	assert.NoError(t, err)
 
 	credentials.Username = ""
-	credentials.Token = ""
+	credentials.ProviderToken = ""
 	err = validateCredentials(&credentials)
 	assert.Error(t, err)
 
@@ -46,31 +46,64 @@ func Test_validateCredentials(t *testing.T) {
 	err = validateCredentials(&credentials)
 	assert.NoError(t, err)
 	assert.Equal(t, "test-env", credentials.Username)
-	assert.Equal(t, "token-env", credentials.Token)
+	assert.Equal(t, "token-env", credentials.ProviderToken)
 
 	//reset env
 	os.Setenv("BOMBER_PROVIDER_USERNAME", username)
 	os.Setenv("BOMBER_PROVIDER_TOKEN", token)
 }
 
-func TestProvider_Scan_FakeCredentials(t *testing.T) {
-	httpmock.Activate()
+func TestProvider_Scan(t *testing.T) {
+
+	credentials := models.Credentials{
+		Username:      "test",
+		ProviderToken: "test",
+	}
+
+	httpmock.ActivateNonDefault(client.GetClient())
 	defer httpmock.DeactivateAndReset()
 
 	httpmock.RegisterResponder("POST", ossindexURL,
 		httpmock.NewBytesResponder(200, ossTestResponse()))
 
-	credentials := models.Credentials{
-		Username: "test",
-		Token:    "token",
-	}
-
 	provider := Provider{}
+
 	packages, err := provider.Scan([]string{"pkg:golang/github.com/briandowns/spinner@v1.19.0"}, &credentials)
 	assert.NoError(t, err)
 	assert.Equal(t, "pkg:gem/tzinfo@1.2.5", packages[0].Purl)
 	assert.Len(t, packages[0].Vulnerabilities, 1)
+
+	_, e := provider.Scan([]string{"pkg:golang/github.com/briandowns/spinner@v1.19.0"}, nil)
+	assert.Error(t, e)
+
 	httpmock.GetTotalCallCount()
+}
+
+func TestProvider_Scan_FakeCredentials(t *testing.T) {
+
+	username := os.Getenv("BOMBER_PROVIDER_USERNAME")
+	token := os.Getenv("BOMBER_PROVIDER_TOKEN")
+
+	os.Unsetenv("BOMBER_PROVIDER_USERNAME")
+	os.Unsetenv("BOMBER_PROVIDER_TOKEN")
+
+	httpmock.Activate()
+	defer httpmock.DeactivateAndReset()
+
+	httpmock.RegisterResponder("POST", ossindexURL,
+		httpmock.NewBytesResponder(402, nil))
+
+	credentials := models.Credentials{
+		Username:      "",
+		ProviderToken: "",
+	}
+
+	provider := Provider{}
+	_, err := provider.Scan([]string{"pkg:golang/github.com/briandowns/spinner@v1.19.0"}, &credentials)
+	assert.Error(t, err)
+
+	os.Setenv("BOMBER_PROVIDER_USERNAME", username)
+	os.Setenv("BOMBER_PROVIDER_TOKEN", token)
 }
 
 func ossTestResponse() []byte {
