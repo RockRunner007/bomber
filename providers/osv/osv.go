@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/go-resty/resty/v2"
-	osvscanner "github.com/google/osv-scanner/pkg/osv"
 
 	m "github.com/devops-kung-fu/bomber/models"
 )
@@ -20,7 +19,7 @@ func init() {
 	// Cloning the transport ensures a proper working http client that respects the proxy settings
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.TLSHandshakeTimeout = 60 * time.Second
-	client = resty.New().SetTransport(transport)
+	client = resty.New().SetTransport(transport).SetRetryCount(3).SetRetryWaitTime(time.Second).AddRetryCondition(shouldRetry)
 }
 
 // Provider represents the OSSIndex provider
@@ -64,31 +63,25 @@ func (Provider) Info() string {
 
 // Scan scans a lisst of Purls for vulnerabilities against OSV.dev. Note that credentials are not needed for OSV, so can be nil.
 func (Provider) Scan(purls []string, credentials *m.Credentials) ([]m.Package, error) {
-	var query osvscanner.BatchedQuery
-	for _, purl := range purls {
-		purlQuery := osvscanner.MakePURLRequest(purl)
-		query.Queries = append(query.Queries, purlQuery)
-	}
-	httpClient := client.GetClient()
-	resp, err := osvscanner.MakeRequestWithClient(query, httpClient)
+	ids, err := findIDs(purls)
 	if err != nil {
 		return nil, fmt.Errorf("osv.dev batched request failed: %w", err)
 	}
 
-	hydrated, err := osvscanner.HydrateWithClient(resp, httpClient)
-
+	details, err := fetchVulnerabilities(ids)
 	if err != nil {
 		return nil, fmt.Errorf("osv.dev hydration request failed: %w", err)
 	}
 
 	packages := []m.Package{}
-	for i, r := range hydrated.Results {
-		if len(r.Vulns) > 0 {
+	for i, purl := range purls {
+		if len(ids[i]) > 0 {
 			pkg := m.Package{
-				Purl:            query.Queries[i].Package.PURL,
+				Purl:            purl,
 				Vulnerabilities: []m.Vulnerability{},
 			}
-			for _, vuln := range r.Vulns {
+			for _, id := range ids[i] {
+				vuln := details[id]
 				severity, ok := vuln.DatabaseSpecific["severity"].(string)
 				if !ok {
 					severity = "UNSPECIFIED"
