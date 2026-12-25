@@ -19,6 +19,7 @@ type Vulnerability struct {
 	DisplayName        string        `json:"displayName,omitempty"`
 	Title              string        `json:"title,omitempty"`
 	Description        string        `json:"description,omitempty"`
+	Explanation        string        `json:"explanation,omitempty"` //This is an enrichment via OpenAI
 	CvssScore          float64       `json:"cvssScore,omitempty"`
 	CvssVector         string        `json:"cvssVector,omitempty"`
 	Cwe                string        `json:"cwe,omitempty"`
@@ -49,11 +50,12 @@ type Results struct {
 
 // Meta contains system and execution information about the results from bomber
 type Meta struct {
-	Generator string    `json:"generator"`
-	URL       string    `json:"url"`
-	Version   string    `json:"version"`
-	Provider  string    `json:"provider"`
-	Date      time.Time `json:"date"`
+	Generator      string    `json:"generator"`
+	URL            string    `json:"url"`
+	Version        string    `json:"version"`
+	Provider       string    `json:"provider"`
+	SeverityFilter string    `json:"severityFilter"`
+	Date           time.Time `json:"date"`
 }
 
 // ScannedFile contains the absolute name and sha256 of a processed file
@@ -64,19 +66,21 @@ type ScannedFile struct {
 
 // Credentials the user credentials used by a provider to authenticate to an API
 type Credentials struct {
-	Username string
-	Token    string
+	Username      string
+	ProviderToken string
+	OpenAIAPIKey  string
 }
 
 // NewResults defines the high level output of bomber
-func NewResults(packages []Package, summary Summary, scanned []ScannedFile, licenses []string, version, providerName string) Results {
+func NewResults(packages []Package, summary Summary, scanned []ScannedFile, licenses []string, version, providerName string, severityFilter string) Results {
 	return Results{
 		Meta: Meta{
-			Generator: "bomber",
-			URL:       "https://github.com/devops-kung-fu/bomber",
-			Version:   version,
-			Provider:  providerName,
-			Date:      time.Now(),
+			Generator:      "bomber",
+			URL:            "https://github.com/devops-kung-fu/bomber",
+			Version:        version,
+			Provider:       providerName,
+			Date:           time.Now(),
+			SeverityFilter: severityFilter,
 		},
 		Files:    scanned,
 		Summary:  summary,

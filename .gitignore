@@ -23,3 +23,9 @@ bomber
 /rest
 
 *-results.html
+coverage.html
+coverage.lcov
+
+*.log
+
+__debug_bin*
