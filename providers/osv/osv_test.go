@@ -38,7 +38,7 @@ func TestProvider_BadResponse(t *testing.T) {
 	provider := Provider{}
 	_, err := provider.Scan([]string{"pkg:golang/github.com/briandowns/spinner@v1.19.0"}, nil)
 	assert.Error(t, err)
-	assert.Equal(t, "error retrieving vulnerability data (500)", err.Error())
+	assert.Equal(t, "error retrieving vulnerability data (500 Internal Server Error)", err.Error())
 }
 
 func osvTestResponse() []byte {

@@ -32,7 +32,7 @@ func TestGetOrgIDUnauthorized(t *testing.T) {
 	orgID, err := getOrgID(client)
 
 	assert.Error(t, err)
-	assert.Equal(t, "unable to retrieve org ID (status: 401)", err.Error())
+	assert.Equal(t, "unable to retrieve org ID (status: 401 Unauthorized)", err.Error())
 	assert.Equal(t, "", orgID)
 }
 
@@ -46,6 +46,6 @@ func TestGetOrgIDInvalidResponse(t *testing.T) {
 	orgID, err := getOrgID(client)
 
 	assert.Error(t, err)
-	assert.Equal(t, "unable to retrieve org ID (status: 200): invalid character 'b' looking for beginning of value", err.Error())
+	assert.Equal(t, "unable to retrieve org ID (status: 200 OK): invalid character 'b' looking for beginning of value", err.Error())
 	assert.Equal(t, "", orgID)
 }
