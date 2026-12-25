@@ -1,5 +1,8 @@
 name: Go Quality Checks
 on: push
+permissions:
+  contents: read
+
 jobs:
   tests:
     runs-on: ubuntu-latest
