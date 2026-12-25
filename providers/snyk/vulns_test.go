@@ -51,7 +51,7 @@ func TestGetVulnsForPurlTimeout(t *testing.T) {
 	vulns, err := getVulnsForPurl("pkg:gem/tzinfo@1.2.5", newClient(&models.Credentials{}), orgID)
 
 	assert.Error(t, err)
-	assert.Equal(t, "failed request while retrieving vulnerabilities (purl: pkg:gem/tzinfo@1.2.5, status: 503)", err.Error())
+	assert.Equal(t, "failed request while retrieving vulnerabilities (purl: pkg:gem/tzinfo@1.2.5, status: 503 Service Unavailable)", err.Error())
 	assert.Nil(t, vulns)
 }
 
